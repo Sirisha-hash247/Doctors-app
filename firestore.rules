@@ -1,0 +1,172 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /users/{userId}
+    // Fields:
+    //   - uid: string (required, immutable)
+    //   - email: string (required, format: email)
+    //   - displayName: string
+    //   - role: string (required, enum: ["doctor", "patient", "admin"])
+    //   - specialization: string (optional, for doctors)
+    //   - bio: string
+    //   - photoURL: string (format: uri)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: /appointments/{appointmentId}
+    // Fields:
+    //   - id: string
+    //   - doctorId: string (required)
+    //   - patientId: string (required)
+    //   - startTime: timestamp (required)
+    //   - endTime: timestamp
+    //   - status: string (required, enum: ["scheduled", "completed", "cancelled", "no-show"])
+    //   - type: string (enum: ["telehealth", "in-person"])
+    //   - notes: string
+    //   - createdAt: timestamp
+    //
+    // Collection: /ehr/{ehrId}
+    // Fields:
+    //   - id: string
+    //   - patientId: string (required)
+    //   - doctorId: string (required)
+    //   - diagnosis: string (required)
+    //   - prescription: string
+    //   - notes: string
+    //   - attachments: list (urls)
+    //   - createdAt: timestamp
+    //
+    // Collection: /notifications/{notificationId}
+    // Fields:
+    //   - userId: string (required)
+    //   - title: string (required)
+    //   - message: string (required)
+    //   - type: string (enum: ["appointment", "ehr", "message"])
+    //   - read: bool (required)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: /messages/{messageId}
+    // Fields:
+    //   - senderId: string (required)
+    //   - receiverId: string (required)
+    //   - content: string (required)
+    //   - createdAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDoctor() {
+      return isAuthenticated() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'doctor';
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         request.auth.token.email == "vlsirisha3@gmail.com");
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+             data.uid is string && data.uid == request.auth.uid &&
+             data.email is string && data.email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$") &&
+             data.role in ['doctor', 'patient', 'admin'] &&
+             data.createdAt is timestamp &&
+             (!('paymentDetails' in data) || data.paymentDetails is string);
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['doctorId', 'patientId', 'startTime', 'status']) &&
+             data.doctorId is string && data.patientId is string &&
+             data.startTime is timestamp &&
+             data.status in ['scheduled', 'completed', 'cancelled', 'no-show'] &&
+             (!('paymentScreenshot' in data) || data.paymentScreenshot is string) &&
+             (!('paymentStatus' in data) || data.paymentStatus in ['pending', 'verified', 'rejected']);
+    }
+
+    function isValidEHR(data) {
+      return data.keys().hasAll(['patientId', 'doctorId', 'diagnosis', 'createdAt']) &&
+             data.patientId is string && data.doctorId is string &&
+             data.diagnosis is string && data.diagnosis.size() < 5000 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidBusySlot(data) {
+      return data.keys().hasAll(['doctorId', 'startTime', 'endTime']) &&
+             data.doctorId is string &&
+             data.startTime is timestamp &&
+             data.endTime is timestamp;
+    }
+
+    function isValidAvailability(data) {
+      return data.keys().hasAll(['doctorId', 'startTime', 'endTime', 'status']) &&
+             data.doctorId is string &&
+             data.startTime is timestamp &&
+             data.endTime is timestamp &&
+             data.status in ['open', 'booked'];
+    }
+
+    // Rules
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if (isOwner(userId) || isAdmin()) && isValidUser(request.resource.data) &&
+                      request.resource.data.role == resource.data.role; // Role cannot be changed by user
+    }
+
+    match /appointments/{appointmentId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.doctorId || request.auth.uid == resource.data.patientId || isAdmin());
+      allow create: if isAuthenticated() && isValidAppointment(request.resource.data) && 
+                      (request.auth.uid == request.resource.data.patientId || request.auth.uid == request.resource.data.doctorId || isAdmin());
+      allow update: if isAuthenticated() && isValidAppointment(request.resource.data) &&
+                      (request.auth.uid == resource.data.doctorId || request.auth.uid == resource.data.patientId || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /ehr/{ehrId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.patientId || request.auth.uid == resource.data.doctorId || isAdmin());
+      allow create: if isDoctor() && isValidEHR(request.resource.data) && request.auth.uid == request.resource.data.doctorId;
+      allow update: if isDoctor() && isValidEHR(request.resource.data) && request.auth.uid == request.resource.data.doctorId;
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && request.auth.uid == resource.data.userId;
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() && request.auth.uid == resource.data.userId && 
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isAuthenticated() && request.auth.uid == resource.data.userId;
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.senderId || request.auth.uid == resource.data.receiverId);
+      allow create: if isAuthenticated() && request.auth.uid == request.resource.data.senderId;
+      allow update: if false;
+      allow delete: if isAuthenticated() && request.auth.uid == resource.data.senderId;
+    }
+
+    match /busy_slots/{slotId} {
+      allow read: if isAuthenticated();
+      allow create: if isDoctor() && request.auth.uid == request.resource.data.doctorId && isValidBusySlot(request.resource.data);
+      allow update: if isDoctor() && request.auth.uid == resource.data.doctorId && isValidBusySlot(request.resource.data);
+      allow delete: if isDoctor() && request.auth.uid == resource.data.doctorId;
+    }
+
+    match /availability/{slotId} {
+      allow read: if isAuthenticated();
+      allow create: if isDoctor() && request.auth.uid == request.resource.data.doctorId && isValidAvailability(request.resource.data);
+      allow update: if isAuthenticated() && isValidAvailability(request.resource.data);
+      allow delete: if isDoctor() && request.auth.uid == resource.data.doctorId;
+    }
+  }
+}

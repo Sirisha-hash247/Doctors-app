@@ -1,0 +1,8 @@
+{
+  "name": "HealthSync Telehealth",
+  "description": "A real-time healthcare appointment and telehealth system with video consultations, secure EHR storage, and automated reminders.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}

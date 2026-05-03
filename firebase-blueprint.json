@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Stores user profile information for both doctors and patients.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["doctor", "patient", "admin"] },
+        "specialization": { "type": "string", "description": "For doctors only" },
+        "paymentDetails": { "type": "string", "description": "Doctor's payment info (e.g. Bank/UPI)" },
+        "bio": { "type": "string" },
+        "photoURL": { "type": "string", "format": "uri" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Represents a scheduled consultation between a doctor and a patient.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "doctorId": { "type": "string" },
+        "patientId": { "type": "string" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled", "no-show"] },
+        "paymentScreenshot": { "type": "string", "description": "Base64 or URL of payment proof" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "type": { "type": "string", "enum": ["telehealth", "in-person"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["doctorId", "patientId", "startTime", "status"]
+    },
+    "EHR": {
+      "title": "Electronic Health Record",
+      "description": "Secure medical records for patients.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientId": { "type": "string" },
+        "doctorId": { "type": "string" },
+        "diagnosis": { "type": "string" },
+        "prescription": { "type": "string" },
+        "notes": { "type": "string" },
+        "attachments": { "type": "array", "items": { "type": "string", "format": "uri" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "doctorId", "diagnosis"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "System alerts for users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["appointment", "ehr", "message"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "read", "createdAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Direct messages between doctors and patients.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "receiverId", "content", "createdAt"]
+    },
+    "BusySlot": {
+      "title": "Busy Slot",
+      "description": "A time slot where a doctor is unavailable.",
+      "type": "object",
+      "properties": {
+        "doctorId": { "type": "string" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" }
+      },
+      "required": ["doctorId", "startTime", "endTime"]
+    },
+    "Availability": {
+      "title": "Availability Slot",
+      "description": "A time slot where a doctor is explicitly available for booking.",
+      "type": "object",
+      "properties": {
+        "doctorId": { "type": "string" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["open", "booked"] }
+      },
+      "required": ["doctorId", "startTime", "endTime", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": "Appointment",
+      "description": "Scheduled appointments"
+    },
+    "/ehr/{ehrId}": {
+      "schema": "EHR",
+      "description": "Patient medical records"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "User notifications"
+    },
+    "/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Direct messages"
+    },
+    "/busy_slots/{slotId}": {
+      "schema": "BusySlot",
+      "description": "Publicly visible busy slots for doctors"
+    },
+    "/availability/{slotId}": {
+      "schema": "Availability",
+      "description": "Doctor-defined free time slots"
+    }
+  }
+}
